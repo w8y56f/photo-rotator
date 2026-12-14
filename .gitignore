@@ -7,3 +7,7 @@ local.properties
 
 # Local interaction mockups
 /work/
+
+# Local metadata and Python release-helper caches
+.DS_Store
+__pycache__/

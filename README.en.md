@@ -23,7 +23,7 @@ Processing keeps temporary source and processed files in the app cache. Rotation
 ## Build
 
 - Application ID: `dev.stone.photorotator`
-- Version: `1.5.0` (versionCode `4`)
+- Version: `1.5.1` (versionCode `5`)
 - Minimum Android version: Android 11 (API 30)
 - Compile SDK: API 35
 - Java: 11
@@ -45,3 +45,11 @@ EXIF handling uses AndroidX `ExifInterface`. Before and after writing, the app c
 ## License
 
 No license has been specified yet.
+
+## Update checks and releases
+
+About provides a manual check for the latest stable GitHub Release. The app also checks on foreground entry, at most once per 24 hours; automatic failures are silent. Updates open the release page in a browser for user-confirmed download and installation. Checks read public release metadata and never upload photos. INTERNET is a normal install-time permission and requires no runtime prompt.
+
+Updates compare `versionCode`, independently of the displayed `versionName`. A repair build can retain version 1.5.1 and still be detected with a higher build number. Skipping applies only to automatic prompts for that build; manual checks still show it. Older apps need one manual installation of a build containing this feature.
+
+Ordinary builds do not increment the build number. For publication, run `python3 scripts/release.py prepare`, review and commit changes, build, then run `python3 scripts/release.py metadata`. Only when publication is requested, use `python3 scripts/release.py publish --notes <notes-file>`. Initial releases create a version-named tag. Repairs keep the original tag and replace APK/update metadata in the same Release; metadata and notes identify the actual build commit. Keep the existing signing key; current builds use debug signing. See `.agents/skills/photo-rotator-release/SKILL.md` for the full procedure.

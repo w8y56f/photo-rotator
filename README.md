@@ -23,7 +23,7 @@
 ## 构建
 
 - 应用 ID：`dev.stone.photorotator`
-- 版本：`1.5.0`（versionCode `4`）
+- 版本：`1.5.1`（versionCode `5`）
 - 最低 Android 版本：Android 11（API 30）
 - 编译 SDK：API 35
 - Java：11
@@ -45,3 +45,11 @@ EXIF 处理使用 AndroidX `ExifInterface`。写入前后会比较已复制的�
 ## 许可证
 
 暂未指定许可证。
+
+## 检查更新与发布
+
+“关于”页可手动检查 GitHub 最新正式 Release；应用进入前台时也会自动检查，每 24 小时最多自动请求一次，失败不打扰用户。发现更新后可前往发布页下载 APK，安装仍由用户确认。更新检查仅读取公开发布信息，不上传照片；INTERNET 是安装时授予的普通权限，无需运行时授权。
+
+更新按 `versionCode` 比较，`versionName` 仅用于展示。同为 1.5.1 的修复包只要构建号更高，也会提示更新。“跳过此构建”只影响该构建的自动提醒，手动检查仍可查看。旧版软件需先手动安装一次带检查功能的版本。
+
+日常构建不递增构建号。发布时使用 `python3 scripts/release.py prepare` 校验历史发布并准备构建号，提交并构建后运行 `python3 scripts/release.py metadata` 生成 APK 和 `update.json`。仅在明确发布时运行 `python3 scripts/release.py publish --notes <说明文件>`。首次发布创建版本同名 Tag；同版本修复保留原 Tag、替换同一 Release 的 APK 和更新信息，实际构建提交记录在元数据与发布说明中。必须沿用已有签名；当前构建使用 debug 签名。完整流程见 `.agents/skills/photo-rotator-release/SKILL.md`。

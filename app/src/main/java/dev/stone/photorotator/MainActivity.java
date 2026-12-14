@@ -65,6 +65,98 @@ public class MainActivity extends AppCompatActivity {
     private static final int COLOR_TEXT = 0xFF263449;
     private static final int COLOR_MUTED = 0xFF637187;
     private int brandColor;
+    private final ExecutorService updateWorker = Executors.newSingleThreadExecutor();
+    private boolean updateInFlight;
+    private boolean manualUpdateRequested;
+    private boolean updateForeground;
+    private Runnable pendingUpdateResult;
+    private AlertDialog updateDialog;
+
+    @Override protected void onResume() {
+        super.onResume();
+        updateForeground = true;
+        if (pendingUpdateResult != null) {
+            Runnable result = pendingUpdateResult;
+            pendingUpdateResult = null;
+            result.run();
+        }
+        checkForUpdates(false);
+    }
+
+    @Override protected void onPause() {
+        updateForeground = false;
+        super.onPause();
+    }
+
+    private void checkForUpdates(boolean manual) {
+        if (updateInFlight) {
+            manualUpdateRequested |= manual;
+            if (manual) Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long last = defaultPreferences().getLong("update_last_attempt", 0);
+        if (!manual && !UpdatePolicy.automaticDue(now, last)) return;
+        if (!manual) defaultPreferences().edit().putLong("update_last_attempt", now).apply();
+        updateInFlight = true;
+        manualUpdateRequested = manual;
+        if (manual) Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        updateWorker.execute(() -> {
+            UpdateChecker.Update result = null;
+            String failure = null;
+            try { result = UpdateChecker.fetch(); }
+            catch (Exception e) {
+                failure = e instanceof java.io.IOException ? e.getMessage() : "更新信息无效或无法连接服务器";
+            }
+            final UpdateChecker.Update update = result;
+            final String error = failure;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                boolean requested = manualUpdateRequested;
+                updateInFlight = false;
+                Runnable show = () -> showUpdateResult(update, error, requested);
+                if (updateForeground) show.run();
+                else pendingUpdateResult = show;
+            });
+        });
+    }
+
+    private void showUpdateResult(UpdateChecker.Update update, String error, boolean manual) {
+        if (error != null) {
+            if (manual) new AlertDialog.Builder(this).setTitle("检查更新失败")
+                    .setMessage(error).setPositiveButton("重试", (d, w) -> checkForUpdates(true))
+                    .setNegativeButton("取消", null).show();
+            return;
+        }
+        long installed;
+        try { installed = getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); }
+        catch (PackageManager.NameNotFoundException e) { return; }
+        if (update.code <= installed) {
+            if (manual) Toast.makeText(this, "已是最新版本", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (update.minSdk > Build.VERSION.SDK_INT) {
+            if (manual) new AlertDialog.Builder(this).setTitle("新版暂不兼容")
+                    .setMessage("新版需要 Android API " + update.minSdk + " 或更高版本")
+                    .setPositiveButton("确定", null).show();
+            return;
+        }
+        if (!manual && processing) return;
+        if (!UpdatePolicy.shouldOffer(update.code, installed, update.minSdk, Build.VERSION.SDK_INT,
+                manual, defaultPreferences().getLong("update_skipped_code", -1))) return;
+        if (updateDialog != null && updateDialog.isShowing()) return;
+        String title = update.version.equals(appVersionName()) ? update.version + " 修复构建" : "发现新版本 " + update.version;
+        updateDialog = new AlertDialog.Builder(this).setTitle(title + "（构建 " + update.code + "）")
+                .setMessage("当前版本：" + appVersionName() + "（构建 " + installed + "）\n\n" + update.notes)
+                .setNegativeButton("稍后", null)
+                .setNeutralButton("跳过此构建", (d, w) -> defaultPreferences().edit()
+                        .putLong("update_skipped_code", update.code).apply())
+                .setPositiveButton("前往下载", (d, w) -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(update.page))); }
+                    catch (ActivityNotFoundException e) { Toast.makeText(this, "未找到可用浏览器", Toast.LENGTH_LONG).show(); }
+                }).show();
+    }
+
     private static final int PICK_NATIVE_PHOTOS = 12;
     private static final int REQUEST_ORIGINAL_PHOTOS = 13;
     private static final int REQUEST_OVERWRITE_PERMISSION = 14;
@@ -761,11 +853,16 @@ public class MainActivity extends AppCompatActivity {
         card.addView(appName, matchWrap());
 
         TextView version = new TextView(this);
-        version.setText("版本 " + appVersionLabel());
+        version.setText("版本 " + appVersionLabel() + " · 构建 " + BuildConfig.VERSION_CODE);
         version.setTextColor(COLOR_MUTED);
         version.setTextSize(15);
         version.setPadding(dp(8), dp(6), dp(8), dp(8));
         card.addView(version, matchWrap());
+
+        Button checkUpdate = new Button(this);
+        checkUpdate.setText("检查更新");
+        checkUpdate.setOnClickListener(v -> checkForUpdates(true));
+        card.addView(checkUpdate, matchWrap());
 
         TextView attribution = new TextView(this);
         attribution.setText("Powered by Stone Wang");
@@ -1394,6 +1491,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
+        updateWorker.shutdownNow();
+        pendingUpdateResult = null;
+        if (updateDialog != null) updateDialog.dismiss();
         previewGeneration++;
         previewWorker.shutdownNow();
         thumbnailCache.evictAll();

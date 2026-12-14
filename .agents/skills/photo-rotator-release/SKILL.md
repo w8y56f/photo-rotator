@@ -1,44 +1,42 @@
 ---
 name: photo-rotator-release
-description: Release Photo Rotator by checking committed code, obtaining confirmation before committing pending changes, building a versioned APK, pushing the matching Git tag, and uploading the APK to GitHub Releases. Use when asked to release, package, or tag Photo Rotator.
+description: Prepare, package and publish Photo Rotator, including versionCode checks, update metadata and repair builds in an existing GitHub Release.
 ---
 
 # Photo Rotator release
 
-Use this skill only in the `photo-rotator` project. The project version is defined by `versionName` and `versionCode` in `app/build.gradle.kts`.
+Use only in this project. `app/build.gradle.kts` is the version source. Read this skill before any release operation. Use `python3 scripts/release.py --help` for the helper entry point.
 
-## Release procedure
+## Version policy
 
-1. Read `versionName` and `versionCode` from `app/build.gradle.kts`. Keep the tag and APK filename versioned from this source; do not hard-code a version in commands. If changing the version, update Gradle and both README files, increasing `versionCode` for an installable update.
-2. Before packaging, inspect `git status --short --branch`, the current branch, and local and remote tags. If there are uncommitted changes, finish preparing the release changes, summarize the exact files and proposed commit, and ask the user to confirm committing them. Do not commit or package until confirmation is received; existing explicit approval for these same changes satisfies this requirement. Stage only the confirmed files, commit them, and verify the working tree is clean. If the exact version tag or GitHub Release already exists, stop and report it instead of replacing it.
-3. Capture the full release commit and its first seven characters. Confirm the intended branch and GitHub repository from `origin`. A request to publish this release authorizes pushing its confirmed commit and uploading the APK; a package-only or tag-only request does not authorize publishing a GitHub Release. Push the release commit to `origin` before pushing its tag.
-4. Build the APK from the clean release commit:
+- `versionName` is the public version. `versionCode` is the monotonically increasing published build number. Ordinary debugging/builds never change it.
+- For a new publication run `python3 scripts/release.py prepare` before committing/building. It queries every GitHub Release (including drafts), reads update metadata, legacy release-note versionCode, or the historical APK, and keeps an already prepared code greater than the historical maximum; otherwise it increments the maximum of local/published codes. If history cannot be read, stop; never guess a number. Retry an identical already published artifact without running prepare again.
+- The helper updates both README version lines. Review the diff. A same-version repair keeps versionName unchanged but MUST increase versionCode. Do not derive code from the version string or tag.
+- Tag remains exactly `<versionName>` without a `v` prefix. Initial publication creates an annotated tag at its build commit. Repairs reuse the original tag and Release; never move, delete or force-push tags. For repairs the original tag identifies the initial source, while metadata, release notes and the APK commit identify the current build.
 
-   ```sh
-   ./gradlew :app:assembleDebug --console=plain
-   ```
+## Prepare and build
 
-   This project currently has no release signing configuration. The debug APK is signed with Android's debug key; do not describe it as a production-signed APK. If a production release is requested, explain that a private release keystore and credentials must first be configured securely, and never create or commit a keystore or credentials.
+1. Inspect branch, `git status --short --branch`, origin, local/remote tags and releases. Confirm origin is `w8y56f/photo-rotator` (the helper deliberately targets that repository). Inspect the target Release's immutable/draft/prerelease status before preparing replacement assets. Stop if immutable; explain that same-Release replacement is unavailable. Do not change immutability settings.
+2. Finish release changes, run prepare and review the exact version/document changes. If there are uncommitted changes, summarize exact files and proposed commit and ask for confirmation before committing or packaging. Existing explicit approval for these same changes satisfies this requirement. Stage only approved files. Ignore unrelated untracked files; never package uncommitted source changes.
+3. Capture clean HEAD and build with `./gradlew :app:assembleDebug --console=plain`. This project has no production release signing configuration. It uses the Android debug key; do not describe it as production signed. For production signing, a private keystore and credentials must first be configured securely; never create or commit credentials/keystores.
+4. Run `python3 scripts/release.py metadata`. It checks package/version, generated clean BuildConfig commit, signature and APK digest, then preserves app-debug.apk and creates:
+   - `app/build/outputs/apk/debug/photo-rotator-<versionName>-build.<versionCode>.apk`
+   - `app/build/outputs/apk/debug/update.json`
+   The metadata fields are versionCode, versionName, minSdk, apkName, sha256 and full commit. They must describe the actual APK. A helper failure blocks release.
+5. Verify the APK's embedded commit and version in a device/emulator smoke test, and that HEAD/tree have not changed. Record size and SHA-256. APK and generated metadata stay in ignored build output, never commit them.
 
-5. Copy the built APK into the same output directory using the version name:
+## Publish only when requested
 
-   ```text
-   app/build/outputs/apk/debug/photo-rotator-<versionName>.apk
-   ```
+A release request authorizes pushing its approved commit and publishing assets; package-only or tag-only requests do not authorize Release publication.
 
-   Keep the original `app-debug.apk`. The output directory is ignored by Git. The clean debug-signed package has no `-dirty` suffix; its embedded commit ID must match the release commit.
-6. Check the APK is non-empty, verify its package version and signature, and confirm generated `BuildConfig.GIT_COMMIT` matches the release commit and `GIT_DIRTY` is false. Record the APK size and SHA-256 digest. Confirm `HEAD` and the clean working tree have not changed since the build. Do not commit the APK.
-7. Create an annotated tag named exactly `<versionName>` on the captured release commit, then push that tag:
+1. Push the captured build commit on the intended branch to origin. For a new version create and push an annotated `<versionName>` tag at that commit. For a repair verify local and remote existing tags agree and leave them unchanged. Confirm the current build commit is on the remote intended branch. A tag/Release mismatch or push failure requires reporting actual state; do not force changes.
+2. Prepare release notes in the ignored build directory describing user-facing changes. Run `python3 scripts/release.py publish --notes <notesPath>`. The helper checks historical codes, same-code retry identity and previous APK certificate; signature mismatch blocks replacement. Preserve the signing key used for previously distributed APKs.
+3. For initial publication the helper creates a draft, uploads APK then metadata, and publishes it as Latest. For repair publication it uploads the new uniquely named APK first, replaces update.json last, updates notes and marks the Release Latest. It verifies remote metadata and attachment presence before deleting obsolete APK assets. Do not delete the old APK before replacing metadata. GitHub asset replacement is not atomic; an interruption may briefly leave metadata unavailable, so retry the same prepared artifact without incrementing again. Do not allow concurrent releases.
+4. Verify the remote unchanged tag, release visibility, latest status, downloaded APK SHA-256, and update.json. Smoke-test the app against the published metadata when possible. If publishing fails, report the exact completed stage and preserve the old APK where still present; never claim success from an upload alone.
+5. Report Release URL, public version/build, current build commit, original tag commit for repairs, APK path, signature type and checksum. Change repository visibility only on explicit request and verify it afterward.
 
-   ```sh
-   git tag -a <versionName> <releaseCommit> -m "Photo Rotator <versionName>"
-   git push origin <versionName>
-   ```
+## Update behavior and checks
 
-   Never add a `v` prefix or force-push/move existing tags. If a push fails, report the actual repository state.
-8. For a requested release, publish a GitHub Release using the confirmed repository and existing tag, and upload the versioned APK. Use `gh release create <versionName> <apkPath> --repo <owner/repo> --verify-tag --title "Photo Rotator <versionName>" --notes-file <notesPath>`. Keep temporary notes in the ignored build directory. Notes should describe the changes, versionCode, release commit, SHA-256, and debug signing. Do not call a debug-signed APK production-signed.
-9. Verify the remote tag targets the captured commit, the release is published, and its APK asset is present. Report the release URL, commit, APK path, signature type, and checksum. Change repository visibility only when the user explicitly requests it; perform that change after successful publication and verify the resulting visibility.
+The app reads latest stable Release metadata and compares only versionCode. It checks manually from About or automatically on foreground entry once per 24 hours, with silent automatic errors. Skip applies to a build number, not versionName. Same-name repairs remain discoverable. Browser download and user-confirmed installation are used; there is no forced upgrade or background scheduler.
 
-## Version format
-
-Use the Gradle `versionName` exactly, such as `1.0.0`, for both the APK suffix and Git tag. Keep `versionCode` as the monotonically increasing Android build number; do not derive it from the tag.
+Before release validate same-name/higher-code discovery, equal/lower code, skipped code/manual override, network/API failures and minSdk incompatibility. Existing app versions without this feature require one manual installation first.
